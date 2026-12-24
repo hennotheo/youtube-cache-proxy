@@ -21,7 +21,7 @@ Le dépôt contient les fondations du backend :
 
 Une image Docker multi-architecture `linux/amd64` et `linux/arm64` est disponible via le Dockerfile. Elle inclut Go 1.27.3 au build, Python 3.13.18, yt-dlp 2026.10.26, yt-dlp-ejs 0.8.0, Deno 2.9.8 et FFmpeg 5.1.9. Le service s'exécute sans privilèges root et utilise `/data` pour la base SQLite et les fichiers audio. La configuration Compose fournit un volume persistant et un healthcheck.
 
-L'API exige un jeton Bearer : le rôle `producer` peut ajouter et consulter les sources et récupérer l'audio ; le rôle `admin` peut aussi démarrer des lots, relancer ou supprimer une source et contrôler le worker. `/health` reste public. L'endpoint audio utilise le service de fichiers Go, qui prend en charge les requêtes Range.
+L'API exige un jeton Bearer : le rôle `producer` peut ajouter et consulter les sources, récupérer l'audio et lancer des recherches de découverte ; le rôle `admin` peut aussi démarrer des lots, relancer ou supprimer une source et contrôler le worker. `/health` reste public. L'endpoint audio utilise le service de fichiers Go, qui prend en charge les requêtes Range.
 
 La pause laisse la vidéo en cours se terminer, puis conserve le lot actif pour la reprise. Au redémarrage du service, un lot actif est marqué `interrupted` et ses sources inachevées redeviennent `pending` ; aucun téléchargement ne reprend sans nouveau lancement explicite.
 
@@ -129,18 +129,29 @@ renvoie 503. La clé reste côté serveur.
 
 | Méthode | Endpoint | Accès et contrat |
 |---|---|---|
-| POST | /discovery/searches | Admin, corps ci-dessous, réponse 202 et Location |
+| POST | /discovery/searches | Producer/Admin, corps ci-dessous, réponse 202 et Location |
 | GET | /discovery/searches/{id} | Producer/Admin, statut persistant et erreur |
 | GET | /discovery/videos | Producer/Admin, lecture SQLite paginée |
 
-Exemple de corps :
+Le rôle `producer` peut lancer une recherche : il consomme donc le quota YouTube de la clé.
+
+Exemples de corps :
 ```json
-{"query":"énergie solaire","channelId":"","publishedAfter":"2026-01-01T00:00:00Z","publishedBefore":"2026-11-01T00:00:00Z"}
+{"query":"énergie solaire","channelId":"","regionCode":"FR","language":"fr","publishedAfter":"2026-01-01T00:00:00Z","publishedBefore":"2026-11-01T00:00:00Z"}
+{"channelId":"@nom-de-chaine","publishedAfter":"2026-11-01T00:00:00Z"}
+{"playlistId":"PL...","publishedAfter":"2026-11-01T00:00:00Z"}
 ```
 
-Au moins `query` ou `channelId` est requis. Une recherche effectue au maximum une
-page de 50 résultats (`search.list`, coût YouTube de 100 unités), puis un appel
-`videos.list` groupé pour obtenir les métadonnées et durées (1 unité).
+| Demande | Lecture | Coût YouTube |
+|---|---|---|
+| `query`, avec ou sans `channelId` | une page de 50 résultats (`search.list`) | 100 unités |
+| `channelId` seul | les envois de la chaîne, du plus récent jusqu'à `publishedAfter` | 1 unité, plus 1 par page de 50 |
+| `playlistId` seul | toute la playlist, dont l'ordre est celui de son auteur | 1 unité par page de 50 |
+
+`channelId` accepte un identifiant (`UC…`) ou un nom (`@nom`, résolu pour 1 unité). `playlistId`
+ne se combine ni avec `query` ni avec `channelId`. `regionCode` (`FR`) et `language` (`fr`) orientent
+une recherche par texte. Une chaîne ou une playlist donne au plus 200 vidéos par demande.
+Les métadonnées et durées sont ensuite lues par lots de 50 (`videos.list`, 1 unité par lot).
 Une nouvelle demande POST est une nouvelle exécution explicitement facturable.
 Les vidéos sont uniques par identifiant YouTube et associées à chaque recherche.
 Aucun accès réel à YouTube n'est nécessaire aux tests.
@@ -150,7 +161,8 @@ La liste retourne `{"items":[],"limit":50,"offset":0}`. Filtres :
 `limit` (1–100, défaut 50), `offset` (défaut 0), `sort`
 (`-publishedAt` par défaut ou `publishedAt`). L'ordre inclut l'identifiant vidéo
 pour stabiliser les pages. Les vidéos contiennent titre, description, chaîne,
-miniature, publication, durée ISO 8601 et date de mise en cache. Le lien YouTube
+miniature, publication, durée ISO 8601, date de mise en cache et, tant qu'il n'y a pas
+d'enregistrement, `liveStatus` (`live` ou `upcoming`). Le lien YouTube
 se construit avec `https://www.youtube.com/watch?v={videoId}`.
 Les associations d'origine sont consultables avec `searchId` et le détail de recherche.
 
@@ -160,7 +172,10 @@ client réutilisé, avec délai réseau de 30 secondes et délai global de 45 se
 par recherche. Les résultats et le statut completed sont écrits dans une transaction.
 Les statuts sont queued, running, completed, failed et interrupted. Après redémarrage,
 les recherches queued sont reprises ; les running deviennent interrupted, sans
-répéter un appel potentiellement consommé. L'arrêt annule l'appel en cours et attend
+répéter un appel potentiellement consommé.
+Une recherche en échec donne `error` (texte) et `errorCode` (stable) : `quota_exceeded`,
+`invalid_api_key`, `api_disabled`, `not_found`, `youtube_refused`, `youtube_unavailable`
+ou `interrupted`. La réponse de YouTube n'est jamais recopiée. L'arrêt annule l'appel en cours et attend
 le worker avant de fermer SQLite.
 
 Cette livraison se limite à la Phase 1. Les règles, quota quotidien, backoff,
