@@ -49,7 +49,7 @@ func TestDiscoveryPersistence(t *testing.T) {
 	}
 	defer s.Close()
 	recovered, err := s.GetSearch(ctx, pending.ID)
-	if err != nil || recovered.Status != "interrupted" {
+	if err != nil || recovered.Status != "interrupted" || recovered.ErrorCode != "interrupted" {
 		t.Fatalf("%+v %v", recovered, err)
 	}
 	persisted, err := s.GetSearch(ctx, q.ID)
@@ -78,5 +78,28 @@ func TestDiscoveryDatesCompareInstants(t *testing.T) {
 	items, e := s.ListDiscoveries(ctx, DiscoveryFilter{Limit: 10, PublishedAfter: "2026-01-01T01:00:00+02:00"})
 	if e != nil || len(items) != 1 {
 		t.Fatalf("timezone-equivalent filtering: %+v %v", items, e)
+	}
+}
+
+func TestFailedSearchKeepsItsCode(t *testing.T) {
+	ctx := context.Background()
+	s, err := Open(ctx, filepath.Join(t.TempDir(), "cache.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	q, err := s.CreateSearch(ctx, SearchInput{PlaylistID: "PLx"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.ClaimSearch(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.FailSearch(ctx, q.ID, "quota_exceeded", "youtube quota exceeded"); err != nil {
+		t.Fatal(err)
+	}
+	failed, err := s.GetSearch(ctx, q.ID)
+	if err != nil || failed.Status != "failed" || failed.ErrorCode != "quota_exceeded" || failed.Error != "youtube quota exceeded" || failed.Input.PlaylistID != "PLx" {
+		t.Fatalf("%+v %v", failed, err)
 	}
 }

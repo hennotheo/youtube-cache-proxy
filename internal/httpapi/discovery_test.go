@@ -35,10 +35,10 @@ func TestDiscoveryAuthAndCache(t *testing.T) {
 		router.ServeHTTP(w, r)
 		return w
 	}
-	if w := request("POST", "/discovery/searches", `{"query":"test"}`, "producer"); w.Code != http.StatusForbidden {
+	if w := request("POST", "/discovery/searches", `{"query":"test"}`, ""); w.Code != http.StatusUnauthorized {
 		t.Fatal(w.Code, w.Body)
 	}
-	if w := request("POST", "/discovery/searches", `{"query":"test"}`, "admin"); w.Code != 202 {
+	if w := request("POST", "/discovery/searches", `{"query":"test","regionCode":"FR","language":"fr"}`, "producer"); w.Code != 202 {
 		t.Fatal(w.Code, w.Body)
 	}
 	if wake.calls != 1 {
@@ -52,7 +52,12 @@ func TestDiscoveryAuthAndCache(t *testing.T) {
 	if wake.calls != 1 {
 		t.Fatal("reads triggered execution")
 	}
-	for _, body := range []string{`{}`, `{"query":"test","publishedAfter":"wrong"}`, `{"query":"test","publishedAfter":"2026-02-01T00:00:00Z","publishedBefore":"2026-01-01T00:00:00Z"}`} {
+	for _, body := range []string{`{"channelId":"UCabcdefghijklmnopqrstuv"}`, `{"channelId":"@chaîne.fr"}`, `{"playlistId":"PLabc_def-123"}`} {
+		if w := request("POST", "/discovery/searches", body, "producer"); w.Code != 202 {
+			t.Fatal(body, w.Code, w.Body)
+		}
+	}
+	for _, body := range []string{`{}`, `{"playlistId":"PLabc","query":"test"}`, `{"playlistId":"PLabc","channelId":"UCx"}`, `{"playlistId":"PL&key=x"}`, `{"query":"test","regionCode":"France"}`, `{"query":"test","language":"f1"}`, `{"query":"test","publishedAfter":"wrong"}`, `{"query":"test","publishedAfter":"2026-02-01T00:00:00Z","publishedBefore":"2026-01-01T00:00:00Z"}`} {
 		if w := request("POST", "/discovery/searches", body, "admin"); w.Code != 400 {
 			t.Fatal(w.Code, w.Body)
 		}
