@@ -58,7 +58,7 @@ func (w *Worker) run(ctx context.Context) {
 				return
 			} // Marked interrupted on next startup.
 			if err != nil {
-				err = w.store.FailSearch(ctx, job.ID, err.Error())
+				err = w.store.FailSearch(ctx, job.ID, failureCode(err), err.Error())
 			} else {
 				err = w.store.CompleteSearch(ctx, job.ID, videos)
 			}
@@ -74,4 +74,12 @@ func (w *Worker) run(ctx context.Context) {
 			}
 		}
 	}
+}
+
+func failureCode(err error) string {
+	var refusal *Error
+	if errors.As(err, &refusal) {
+		return refusal.Code
+	}
+	return codeUnavailable
 }

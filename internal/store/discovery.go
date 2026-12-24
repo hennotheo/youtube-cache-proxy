@@ -8,9 +8,14 @@ import (
 	"time"
 )
 
+// SearchInput asks for the videos of a playlist, of a channel, or of a text search that a channel may narrow.
 type SearchInput struct {
-	Query           string `json:"query"`
+	Query string `json:"query"`
+	// ChannelID is an identifier (UC…) or a handle (@name).
 	ChannelID       string `json:"channelId,omitempty"`
+	PlaylistID      string `json:"playlistId,omitempty"`
+	RegionCode      string `json:"regionCode,omitempty"`
+	Language        string `json:"language,omitempty"`
 	PublishedAfter  string `json:"publishedAfter,omitempty"`
 	PublishedBefore string `json:"publishedBefore,omitempty"`
 }
@@ -19,6 +24,7 @@ type Search struct {
 	Input      SearchInput `json:"input"`
 	Status     string      `json:"status"`
 	Error      string      `json:"error,omitempty"`
+	ErrorCode  string      `json:"errorCode,omitempty"`
 	CreatedAt  string      `json:"createdAt"`
 	FinishedAt string      `json:"finishedAt,omitempty"`
 }
@@ -31,7 +37,9 @@ type DiscoveryVideo struct {
 	PublishedAt  string `json:"publishedAt"`
 	Thumbnail    string `json:"thumbnail"`
 	Duration     string `json:"duration"`
-	CachedAt     string `json:"cachedAt"`
+	// LiveStatus is "live" or "upcoming" while the video has no recording yet.
+	LiveStatus string `json:"liveStatus,omitempty"`
+	CachedAt   string `json:"cachedAt"`
 }
 type DiscoveryFilter struct {
 	SearchID                                         int64
@@ -55,7 +63,7 @@ func (s *Store) CreateSearch(ctx context.Context, input SearchInput) (Search, er
 func scanSearch(row interface{ Scan(...any) error }) (Search, error) {
 	var q Search
 	var raw string
-	err := row.Scan(&q.ID, &raw, &q.Status, &q.Error, &q.CreatedAt, &q.FinishedAt)
+	err := row.Scan(&q.ID, &raw, &q.Status, &q.Error, &q.ErrorCode, &q.CreatedAt, &q.FinishedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return q, ErrNotFound
 	}
@@ -66,17 +74,17 @@ func scanSearch(row interface{ Scan(...any) error }) (Search, error) {
 	return q, err
 }
 func (s *Store) GetSearch(ctx context.Context, id int64) (Search, error) {
-	return scanSearch(s.db.QueryRowContext(ctx, "SELECT id,input,status,error,created_at,finished_at FROM discovery_searches WHERE id=?", id))
+	return scanSearch(s.db.QueryRowContext(ctx, "SELECT id,input,status,error,error_code,created_at,finished_at FROM discovery_searches WHERE id=?", id))
 }
 func (s *Store) ClaimSearch(ctx context.Context) (Search, error) {
-	return scanSearch(s.db.QueryRowContext(ctx, `UPDATE discovery_searches SET status='running' WHERE id=(SELECT id FROM discovery_searches WHERE status='queued' ORDER BY id LIMIT 1) AND status='queued' RETURNING id,input,status,error,created_at,finished_at`))
+	return scanSearch(s.db.QueryRowContext(ctx, `UPDATE discovery_searches SET status='running' WHERE id=(SELECT id FROM discovery_searches WHERE status='queued' ORDER BY id LIMIT 1) AND status='queued' RETURNING id,input,status,error,error_code,created_at,finished_at`))
 }
 func (s *Store) RecoverSearches(ctx context.Context) error {
-	_, err := s.db.ExecContext(ctx, "UPDATE discovery_searches SET status='interrupted',error='service restarted',finished_at=? WHERE status='running'", time.Now().UTC().Format(time.RFC3339Nano))
+	_, err := s.db.ExecContext(ctx, "UPDATE discovery_searches SET status='interrupted',error='service restarted',error_code='interrupted',finished_at=? WHERE status='running'", time.Now().UTC().Format(time.RFC3339Nano))
 	return err
 }
-func (s *Store) FailSearch(ctx context.Context, id int64, message string) error {
-	_, err := s.db.ExecContext(ctx, "UPDATE discovery_searches SET status='failed',error=?,finished_at=? WHERE id=? AND status='running'", message, time.Now().UTC().Format(time.RFC3339Nano), id)
+func (s *Store) FailSearch(ctx context.Context, id int64, code, message string) error {
+	_, err := s.db.ExecContext(ctx, "UPDATE discovery_searches SET status='failed',error_code=?,error=?,finished_at=? WHERE id=? AND status='running'", code, message, time.Now().UTC().Format(time.RFC3339Nano), id)
 	return err
 }
 func (s *Store) CompleteSearch(ctx context.Context, id int64, videos []DiscoveryVideo) error {
