@@ -4,6 +4,7 @@ import (
 	"context"
 	"github.com/hennotheo/youtube-cache-proxy/internal/store"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -25,7 +26,7 @@ func (a *API) registerDiscovery(mux *http.ServeMux) {
 	if a.discovery == nil {
 		return
 	}
-	mux.Handle("POST /discovery/searches", a.requireRole(adminRole, a.createDiscoverySearch))
+	mux.Handle("POST /discovery/searches", a.requireRole(producerRole, a.createDiscoverySearch))
 	mux.Handle("GET /discovery/searches/{id}", a.requireRole(producerRole, a.getDiscoverySearch))
 	mux.Handle("GET /discovery/videos", a.requireRole(producerRole, a.listDiscoveryVideos))
 }
@@ -46,6 +47,28 @@ func validateDiscoveryDates(after, before string) bool {
 	}
 	return a.IsZero() || b.IsZero() || a.Before(b)
 }
+
+var (
+	playlistID   = regexp.MustCompile(`^[A-Za-z0-9_-]{2,128}$`)
+	regionCode   = regexp.MustCompile(`^[A-Z]{2}$`)
+	languageCode = regexp.MustCompile(`^[a-z]{2}$`)
+)
+
+// validDiscoverySearch accepts a playlist alone, or a text, a channel or both.
+func validDiscoverySearch(in store.SearchInput) bool {
+	if in.PlaylistID != "" {
+		if in.Query != "" || in.ChannelID != "" || !playlistID.MatchString(in.PlaylistID) {
+			return false
+		}
+	} else if in.Query == "" && in.ChannelID == "" {
+		return false
+	}
+	return len(in.Query) <= 500 && len(in.ChannelID) <= 128 &&
+		(in.RegionCode == "" || regionCode.MatchString(in.RegionCode)) &&
+		(in.Language == "" || languageCode.MatchString(in.Language)) &&
+		validateDiscoveryDates(in.PublishedAfter, in.PublishedBefore)
+}
+
 func (a *API) createDiscoverySearch(w http.ResponseWriter, r *http.Request) {
 	var in store.SearchInput
 	if err := decodeJSON(w, r, &in); err != nil {
@@ -54,7 +77,8 @@ func (a *API) createDiscoverySearch(w http.ResponseWriter, r *http.Request) {
 	}
 	in.Query = strings.TrimSpace(in.Query)
 	in.ChannelID = strings.TrimSpace(in.ChannelID)
-	if (in.Query == "" && in.ChannelID == "") || len(in.Query) > 500 || len(in.ChannelID) > 128 || !validateDiscoveryDates(in.PublishedAfter, in.PublishedBefore) {
+	in.PlaylistID = strings.TrimSpace(in.PlaylistID)
+	if !validDiscoverySearch(in) {
 		writeError(w, 400, "invalid discovery search")
 		return
 	}
