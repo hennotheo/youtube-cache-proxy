@@ -18,6 +18,8 @@ const (
 	pageSize = 50
 	// maxListed bounds what one search reads of a channel or a playlist.
 	maxListed = 200
+	// maxPages bounds the quota one search spends: a playlist of YouTube holds 5000 videos at most.
+	maxPages = 100
 )
 
 // Client reads the YouTube Data API v3.
@@ -120,7 +122,8 @@ func (c *Client) listPlaylist(ctx context.Context, playlistID string, in store.S
 	after, _ := time.Parse(time.RFC3339, in.PublishedAfter)
 	before, _ := time.Parse(time.RFC3339, in.PublishedBefore)
 	ids := []string{}
-	for page := ""; ; {
+	page := ""
+	for read := 1; ; read++ {
 		q := url.Values{"part": {"contentDetails"}, "maxResults": {fmt.Sprint(pageSize)}, "playlistId": {playlistID}}
 		if page != "" {
 			q.Set("pageToken", page)
@@ -146,7 +149,7 @@ func (c *Client) listPlaylist(ctx context.Context, playlistID string, in store.S
 			}
 		}
 		page = result.NextPageToken
-		if page == "" || (newestFirst && pastPeriod) || len(ids) >= maxListed {
+		if page == "" || (newestFirst && pastPeriod) || len(ids) >= maxListed || read == maxPages {
 			return ids[:min(len(ids), maxListed)], nil
 		}
 	}

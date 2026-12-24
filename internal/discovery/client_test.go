@@ -89,6 +89,17 @@ func TestPlaylistIsReadWhollyBecauseItsAuthorOrdersIt(t *testing.T) {
 	}
 }
 
+func TestEndlessPlaylistStops(t *testing.T) {
+	c, requests := youtube(t, http.StatusOK, map[string]string{
+		"/playlistItems#":      `{"nextPageToken":"again"}`,
+		"/playlistItems#again": `{"nextPageToken":"again"}`,
+	})
+	videos, err := c.Search(context.Background(), store.SearchInput{PlaylistID: "PLx"})
+	if err != nil || len(videos) != 0 || len(*requests) != maxPages {
+		t.Fatalf("%d videos, %d requests, %v", len(videos), len(*requests), err)
+	}
+}
+
 func TestDetailsAreAskedByBatchesOfFifty(t *testing.T) {
 	items := make([]string, 60)
 	for i := range items {
