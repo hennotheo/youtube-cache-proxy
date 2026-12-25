@@ -18,7 +18,7 @@ import (
 const (
 	// approximation is how far below the truth the date of a list may be rounded.
 	approximation = 24 * time.Hour
-	// maxListPause keeps a search short enough for the client that waits for it, whatever the pace of the downloads.
+	// maxListPause keeps a search under its time limit, whatever the pace of the downloads.
 	maxListPause = 30 * time.Second
 )
 

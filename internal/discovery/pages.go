@@ -12,12 +12,11 @@ import (
 	"github.com/hennotheo/youtube-cache-proxy/internal/youtube"
 )
 
-const (
-	// idlePause separates two looks at the cache when there is no page to open, or not now.
-	idlePause = 10 * time.Minute
-	// blockedPause leaves YouTube alone once it asked for a proof that this is not a robot.
-	blockedPause = 6 * time.Hour
-)
+// idlePause separates two looks at the cache when there is no page to open, or not now.
+const idlePause = 10 * time.Minute
+
+// blockedBreak leaves YouTube alone once it asked for a proof that this is not a robot.
+var blockedBreak = span{6 * time.Hour, 9 * time.Hour}
 
 // Pace is the random pause that the service leaves between two accesses to YouTube, and their number in a day.
 type Pace struct {
@@ -39,21 +38,21 @@ type PageStore interface {
 	SaveDiscovery(ctx context.Context, video store.DiscoveryVideo) error
 }
 
-// PageReader completes the videos found in lists, one page at a time, as slowly as the downloads.
+// PageReader completes the videos found in lists, one page at a time, in series and breaks.
 type PageReader struct {
 	reader VideoReader
 	store  PageStore
-	pace   Pace
+	rhythm *Rhythm
 }
 
 // NewPageReader returns a reader that keeps to this pace.
 func NewPageReader(reader VideoReader, pages PageStore, pause Pace) *PageReader {
-	return &PageReader{reader: reader, store: pages, pace: pause}
+	return &PageReader{reader: reader, store: pages, rhythm: NewRhythm(pause)}
 }
 
 // readNext opens one page at most and says how long to wait before the next.
 func (p *PageReader) readNext(ctx context.Context) time.Duration {
-	video, err := p.store.StartPageRead(ctx, p.pace.PerDay)
+	video, err := p.store.StartPageRead(ctx, p.rhythm.pace.PerDay)
 	if err != nil {
 		if !errors.Is(err, store.ErrNotFound) && ctx.Err() == nil {
 			log.Printf("discovery: next page: %v", err)
@@ -62,22 +61,23 @@ func (p *PageReader) readNext(ctx context.Context) time.Duration {
 	}
 	details, err := p.reader.FetchMetadata(ctx, video.VideoID)
 	if youtube.IsBlocked(err) {
-		log.Printf("discovery: YouTube blocks this address, no page is opened for %v", blockedPause)
+		pause := blockedBreak.draw()
+		log.Printf("discovery: YouTube blocks this address, no page is opened for %v", pause)
 		if err := p.store.ForgetPageRead(ctx, video.VideoID); err != nil && ctx.Err() == nil {
 			log.Printf("discovery: forget the read of %s: %v", video.VideoID, err)
 		}
-		return blockedPause
+		return pause
 	}
 	if err != nil {
 		if ctx.Err() == nil {
 			log.Printf("discovery: page of %s: %v", video.VideoID, err)
 		}
-		return p.pace.next()
+		return p.rhythm.next()
 	}
 	if err := p.store.SaveDiscovery(ctx, complete(video, details)); err != nil && ctx.Err() == nil {
 		log.Printf("discovery: save %s: %v", video.VideoID, err)
 	}
-	return p.pace.next()
+	return p.rhythm.next()
 }
 
 // complete prefers the page of the video: its date is exact, and its title is not translated.

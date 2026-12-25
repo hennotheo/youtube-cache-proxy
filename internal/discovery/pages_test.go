@@ -57,17 +57,17 @@ func TestTheReaderStepsBackWhenThereIsNothingToOpenOrWhenBlocked(t *testing.T) {
 	for _, test := range []struct {
 		name      string
 		pages     fakePages
-		wait      time.Duration
+		wait      span
 		forgotten string
 	}{
-		{"nothing to open now", fakePages{next: store.ErrNotFound}, idlePause, ""},
-		{"robot check", fakePages{refusal: youtube.ErrBlocked}, blockedPause, "video"},
-		{"page that does not open", fakePages{refusal: errors.New("members only")}, 10 * time.Second, ""},
+		{"nothing to open now", fakePages{next: store.ErrNotFound}, span{idlePause, idlePause}, ""},
+		{"robot check", fakePages{refusal: youtube.ErrBlocked}, blockedBreak, "video"},
+		{"page that does not open", fakePages{refusal: errors.New("members only")}, span{10 * time.Second, 10 * time.Second}, ""},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			f := test.pages
 			wait := NewPageReader(&f, &f, Pace{Min: 10 * time.Second, Max: 10 * time.Second}).readNext(context.Background())
-			if wait != test.wait || f.saved.VideoID != "" || f.forgotten != test.forgotten {
+			if wait < test.wait.min || wait > test.wait.max || f.saved.VideoID != "" || f.forgotten != test.forgotten {
 				t.Fatalf("waits %v, saved %+v, forgot %q", wait, f.saved, f.forgotten)
 			}
 		})

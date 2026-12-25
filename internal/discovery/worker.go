@@ -5,10 +5,11 @@ import (
 	"errors"
 	"github.com/hennotheo/youtube-cache-proxy/internal/pace"
 	"github.com/hennotheo/youtube-cache-proxy/internal/store"
+	"log"
 	"time"
 )
 
-// searchTimeout keeps two searches in a row under the 4 minutes that Civilyse waits, as it asks for two at a time.
+// searchTimeout leaves time for the two lists of a channel and the pause between them.
 const searchTimeout = 110 * time.Second
 
 type Provider interface {
@@ -18,6 +19,7 @@ type Worker struct {
 	store    *store.Store
 	provider Provider
 	pages    *PageReader
+	rhythm   *Rhythm
 	wake     chan struct{}
 	done     chan struct{}
 	cancel   context.CancelFunc
@@ -30,6 +32,9 @@ func NewWorker(ctx context.Context, s *store.Store, p Provider, pages *PageReade
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	w := &Worker{store: s, provider: p, pages: pages, wake: make(chan struct{}, 1), done: make(chan struct{}), cancel: cancel}
+	if pages != nil {
+		w.rhythm = NewRhythm(pages.rhythm.pace)
+	}
 	go w.run(ctx)
 	w.Notify()
 	return w, nil
@@ -46,7 +51,7 @@ func (w *Worker) run(ctx context.Context) {
 	// The same loop does both, so a search never overwrites a page read meanwhile.
 	var next <-chan time.Time
 	if w.pages != nil {
-		next = time.After(w.pages.pace.next())
+		next = time.After(w.pages.rhythm.pace.next())
 	}
 	for {
 		select {
@@ -71,6 +76,7 @@ func (w *Worker) run(ctx context.Context) {
 			if ctx.Err() != nil {
 				return
 			} // Marked interrupted on next startup.
+			pause := w.searchPause(err)
 			if err != nil {
 				err = w.store.FailSearch(ctx, job.ID, failureCode(err), err.Error())
 			} else {
@@ -79,19 +85,24 @@ func (w *Worker) run(ctx context.Context) {
 			if err != nil {
 				return
 			}
-			if pace.Wait(ctx, w.searchPause()) != nil {
+			if pace.Wait(ctx, pause) != nil {
 				return
 			}
 		}
 	}
 }
 
-// searchPause spaces the lists out as within a search; an API needs less.
-func (w *Worker) searchPause() time.Duration {
-	if w.pages == nil {
+// searchPause waits as a person would, and no page is opened meanwhile; an API needs less.
+func (w *Worker) searchPause(err error) time.Duration {
+	if w.rhythm == nil {
 		return time.Second
 	}
-	return min(w.pages.pace.next(), maxListPause)
+	pause := w.rhythm.next()
+	if err != nil && failureCode(err) == codeBlocked {
+		pause = blockedBreak.draw()
+		log.Printf("discovery: YouTube blocks this address, nothing is read for %v", pause)
+	}
+	return pause
 }
 
 func failureCode(err error) string {
