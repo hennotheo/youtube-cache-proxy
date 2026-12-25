@@ -155,15 +155,29 @@ Une recherche ne lit que des listes, une ou deux, séparées par une pause aléa
 et une date approximative (« il y a 3 semaines ») ; ces vidéos portent `partial: true`.
 
 Le proxy les complète ensuite en arrière-plan, en ouvrant leur page : description, date exacte et titre d'origine
-(YouTube traduit certains titres dans ses listes). Il le fait à la cadence des téléchargements :
+(YouTube traduit certains titres dans ses listes) :
 
-- une page à la fois, la vidéo la plus récente d'abord, avec une pause aléatoire de `PAUSE_MIN_SECONDS` à `PAUSE_MAX_SECONDS` ;
+- une page à la fois, la vidéo la plus récente d'abord ;
 - `MAX_ATTEMPTS_PER_24H` accès au plus sur 24 h, téléchargements compris : les pages ne prennent que ce qu'ils laissent, et ne leur retirent rien ;
 - aucune pendant un lot de téléchargements ni quand le worker est en pause ;
 - deux essais au plus par vidéo.
 
-Si YouTube demande de prouver qu'on n'est pas un robot, aucune page n'est ouverte pendant 6 heures ; les listes restent
-lues. Si elles aussi sont refusées, la recherche échoue avec `youtube_blocked`.
+**Rythme.** Les recherches, et de leur côté les pages, avancent comme une personne qui regarde YouTube :
+une série de 8 à 15 lectures, puis une pause. Tant qu'il reste du travail, les pauses s'allongent, puis le cycle recommence.
+
+| Après | Pause, tirée au hasard |
+|---|---|
+| chaque lecture | `PAUSE_MIN_SECONDS` à `PAUSE_MAX_SECONDS` (10 à 30 secondes) |
+| la 1re série | 20 à 30 minutes |
+| la 2e série | 45 à 90 minutes |
+| la 3e série | 3 à 6 heures |
+
+Vingt minutes sans rien à lire valent une pause : une nouvelle série commence. Le proxy fait ainsi une centaine de recherches
+par jour environ, et une recherche peut rester `queued` plusieurs heures. Pendant une pause des recherches, aucune page n'est ouverte.
+Un redémarrage du service commence une nouvelle série. Les téléchargements gardent leurs propres pauses.
+
+Si YouTube demande de prouver qu'on n'est pas un robot, aucune page n'est ouverte pendant 6 à 9 heures ; les listes restent
+lues. Si elles aussi sont refusées, la recherche échoue avec `youtube_blocked` et plus rien n'est lu pendant 6 à 9 heures.
 `regionCode` et `language` sont sans effet : c'est l'adresse du serveur qui compte.
 
 ### Avec une clé
@@ -193,7 +207,7 @@ se construit avec `https://www.youtube.com/watch?v={videoId}`.
 Les associations d'origine sont consultables avec `searchId` et le détail de recherche.
 
 Le worker traite une recherche à la fois, attend après chacune (une seconde avec une clé,
-une pause aléatoire de 30 secondes au plus sans clé) et dort sur une notification lorsqu'il est inactif. Les appels HTTP utilisent un
+selon le rythme ci-dessus sans clé) et dort sur une notification lorsqu'il est inactif. Les appels HTTP utilisent un
 client réutilisé, avec délai réseau de 30 secondes. Une recherche dure au plus
 110 secondes. Les résultats et le statut completed sont écrits dans une transaction.
 Les statuts sont queued, running, completed, failed et interrupted. Après redémarrage,
