@@ -39,7 +39,7 @@ func TestClientSearchAndDetails(t *testing.T) {
 }
 
 // youtube answers each path with its body and records the requests it received.
-func youtube(t *testing.T, status int, answers map[string]string) (*Client, *[]*http.Request) {
+func fakeAPI(t *testing.T, status int, answers map[string]string) (*Client, *[]*http.Request) {
 	t.Helper()
 	requests := &[]*http.Request{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -56,7 +56,7 @@ func youtube(t *testing.T, status int, answers map[string]string) (*Client, *[]*
 }
 
 func TestChannelIsReadThroughItsUploadsDownToTheDate(t *testing.T) {
-	c, requests := youtube(t, http.StatusOK, map[string]string{
+	c, requests := fakeAPI(t, http.StatusOK, map[string]string{
 		"/channels#":         `{"items":[{"id":"UCx","contentDetails":{"relatedPlaylists":{"uploads":"UUx"}}}]}`,
 		"/playlistItems#":    `{"nextPageToken":"two","items":[{"contentDetails":{"videoId":"new","videoPublishedAt":"2026-12-19T00:00:00Z"}}]}`,
 		"/playlistItems#two": `{"nextPageToken":"three","items":[{"contentDetails":{"videoId":"edge","videoPublishedAt":"2026-12-01T00:00:00Z"}},{"contentDetails":{"videoId":"old","videoPublishedAt":"2026-11-01T00:00:00Z"}}]}`,
@@ -78,7 +78,7 @@ func TestChannelIsReadThroughItsUploadsDownToTheDate(t *testing.T) {
 }
 
 func TestPlaylistIsReadWhollyBecauseItsAuthorOrdersIt(t *testing.T) {
-	c, _ := youtube(t, http.StatusOK, map[string]string{
+	c, _ := fakeAPI(t, http.StatusOK, map[string]string{
 		"/playlistItems#":    `{"nextPageToken":"two","items":[{"contentDetails":{"videoId":"old","videoPublishedAt":"2026-01-01T00:00:00Z"}}]}`,
 		"/playlistItems#two": `{"items":[{"contentDetails":{"videoId":"new","videoPublishedAt":"2026-12-19T00:00:00Z"}}]}`,
 		"/videos#":           `{"items":[{"id":"new","snippet":{"title":"New"}}]}`,
@@ -90,7 +90,7 @@ func TestPlaylistIsReadWhollyBecauseItsAuthorOrdersIt(t *testing.T) {
 }
 
 func TestEndlessPlaylistStops(t *testing.T) {
-	c, requests := youtube(t, http.StatusOK, map[string]string{
+	c, requests := fakeAPI(t, http.StatusOK, map[string]string{
 		"/playlistItems#":      `{"nextPageToken":"again"}`,
 		"/playlistItems#again": `{"nextPageToken":"again"}`,
 	})
@@ -105,7 +105,7 @@ func TestDetailsAreAskedByBatchesOfFifty(t *testing.T) {
 	for i := range items {
 		items[i] = fmt.Sprintf(`{"contentDetails":{"videoId":"v%d","videoPublishedAt":"2026-12-19T00:00:00Z"}}`, i)
 	}
-	c, requests := youtube(t, http.StatusOK, map[string]string{
+	c, requests := fakeAPI(t, http.StatusOK, map[string]string{
 		"/playlistItems#": `{"items":[` + strings.Join(items, ",") + `]}`,
 		"/videos#":        `{"items":[]}`,
 	})
@@ -118,7 +118,7 @@ func TestDetailsAreAskedByBatchesOfFifty(t *testing.T) {
 }
 
 func TestSearchPassesTheRegionTheLanguageAndTheChannelOfAHandle(t *testing.T) {
-	c, requests := youtube(t, http.StatusOK, map[string]string{
+	c, requests := fakeAPI(t, http.StatusOK, map[string]string{
 		"/channels#": `{"items":[{"id":"UCx","contentDetails":{"relatedPlaylists":{"uploads":"UUx"}}}]}`,
 		"/search#":   `{"items":[]}`,
 	})
@@ -141,7 +141,7 @@ func TestClientErrorsAreSanitizedAndNamed(t *testing.T) {
 		{403, `{"error":{"errors":[{"reason":"accessNotConfigured"}],"details":[{"reason":"SERVICE_DISABLED"}]}}`, "api_disabled", "youtube data API not enabled for this key"},
 		{404, `{"error":{"errors":[{"reason":"playlistNotFound"}]}}`, "not_found", "youtube playlist not found"},
 	} {
-		c, _ := youtube(t, test.status, map[string]string{"/playlistItems#": test.body})
+		c, _ := fakeAPI(t, test.status, map[string]string{"/playlistItems#": test.body})
 		_, err := c.Search(context.Background(), store.SearchInput{PlaylistID: "PLx"})
 		var refusal *Error
 		if !errors.As(err, &refusal) || refusal.Code != test.code || err.Error() != test.message {
@@ -151,7 +151,7 @@ func TestClientErrorsAreSanitizedAndNamed(t *testing.T) {
 }
 
 func TestUnknownChannelIsNotFound(t *testing.T) {
-	c, _ := youtube(t, http.StatusOK, map[string]string{"/channels#": `{}`})
+	c, _ := fakeAPI(t, http.StatusOK, map[string]string{"/channels#": `{}`})
 	_, err := c.Search(context.Background(), store.SearchInput{ChannelID: "@nobody"})
 	var refusal *Error
 	if !errors.As(err, &refusal) || refusal.Code != "not_found" {

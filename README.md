@@ -123,9 +123,9 @@ go vet ./...
 ## Cache de découverte — Phase 1
 
 Le cache de découverte est indépendant de la file audio : une recherche ne crée
-aucun téléchargement. Configurer `YOUTUBE_API_KEY` pour activer les recherches
-YouTube Data API v3. Sans clé, les lectures restent disponibles et le lancement
-renvoie 503. La clé reste côté serveur.
+aucun téléchargement. Elle marche sans clé : le proxy lit avec `yt-dlp` les pages publiques
+de YouTube, comme un navigateur. `YOUTUBE_API_KEY` est facultative : si elle est renseignée,
+les recherches passent par YouTube Data API v3. La clé reste côté serveur.
 
 | Méthode | Endpoint | Accès et contrat |
 |---|---|---|
@@ -133,7 +133,7 @@ renvoie 503. La clé reste côté serveur.
 | GET | /discovery/searches/{id} | Producer/Admin, statut persistant et erreur |
 | GET | /discovery/videos | Producer/Admin, lecture SQLite paginée |
 
-Le rôle `producer` peut lancer une recherche : il consomme donc le quota YouTube de la clé.
+Le rôle `producer` peut lancer une recherche. Avec une clé, il consomme donc son quota.
 
 Exemples de corps :
 ```json
@@ -141,6 +141,49 @@ Exemples de corps :
 {"channelId":"@nom-de-chaine","publishedAfter":"2026-11-01T00:00:00Z"}
 {"playlistId":"PL...","publishedAfter":"2026-11-01T00:00:00Z"}
 ```
+
+### Sans clé (par défaut)
+
+| Demande | Pages lues |
+|---|---|
+| `query` | 50 résultats, parmi les vidéos de la semaine, du mois ou de l'année selon `publishedAfter` |
+| `query` et `channelId` | 50 résultats dans la chaîne |
+| `channelId` seul | 200 vidéos et 200 directs au plus, sans les Shorts |
+| `playlistId` seul | 200 vidéos au plus |
+
+Une recherche ne lit que des listes, une ou deux, séparées par une pause aléatoire. Une liste donne le titre, la durée
+et une date approximative (« il y a 3 semaines ») ; ces vidéos portent `partial: true`.
+
+Le proxy les complète ensuite en arrière-plan, en ouvrant leur page : description, date exacte et titre d'origine
+(YouTube traduit certains titres dans ses listes) :
+
+- une page à la fois, la vidéo la plus récente d'abord ;
+- `MAX_ATTEMPTS_PER_24H` accès au plus sur 24 h, téléchargements compris : les pages ne prennent que ce qu'ils laissent, et ne leur retirent rien ;
+- aucune pendant un lot de téléchargements ni quand le worker est en pause ;
+- deux essais au plus par vidéo.
+
+**Rythme.** Les recherches, et de leur côté les pages, avancent comme une personne qui regarde YouTube :
+une série de 8 à 15 lectures, puis une pause. Tant qu'il reste du travail, les pauses s'allongent, puis le cycle recommence.
+
+| Après | Pause, tirée au hasard |
+|---|---|
+| chaque lecture | `PAUSE_MIN_SECONDS` à `PAUSE_MAX_SECONDS` (10 à 30 secondes) |
+| la 1re série | 20 à 30 minutes |
+| la 2e série | 45 à 90 minutes |
+| la 3e série | 3 à 6 heures |
+
+Vingt minutes sans rien à lire valent une pause : une nouvelle série commence. Le proxy fait ainsi une centaine de recherches
+par jour environ, et une recherche peut rester `queued` plusieurs heures. Pendant une pause des recherches, aucune page n'est ouverte.
+Un redémarrage du service commence une nouvelle série. Les téléchargements gardent leurs propres pauses.
+
+YouTube refuse parfois une liste (HTTP 403), surtout une recherche par texte, alors que les chaînes passent. La liste est relue
+une fois, après une pause. Après un second refus, cette recherche échoue avec `youtube_refused` et les autres continuent.
+
+Si YouTube demande de prouver qu'on n'est pas un robot, aucune page n'est ouverte pendant 6 à 9 heures ; les listes restent
+lues. Si elles aussi sont refusées, la recherche échoue avec `youtube_blocked` et plus rien n'est lu pendant 6 à 9 heures.
+`regionCode` et `language` sont sans effet : c'est l'adresse du serveur qui compte.
+
+### Avec une clé
 
 | Demande | Lecture | Coût YouTube |
 |---|---|---|
@@ -166,17 +209,17 @@ d'enregistrement, `liveStatus` (`live` ou `upcoming`). Le lien YouTube
 se construit avec `https://www.youtube.com/watch?v={videoId}`.
 Les associations d'origine sont consultables avec `searchId` et le détail de recherche.
 
-Le worker traite une recherche à la fois, attend une seconde après chaque recherche
-et dort sur une notification lorsqu'il est inactif. Les appels HTTP utilisent un
-client réutilisé, avec délai réseau de 30 secondes et délai global de 45 secondes
-par recherche. Les résultats et le statut completed sont écrits dans une transaction.
+Le worker traite une recherche à la fois, attend après chacune (une seconde avec une clé,
+selon le rythme ci-dessus sans clé) et dort sur une notification lorsqu'il est inactif. Les appels HTTP utilisent un
+client réutilisé, avec délai réseau de 30 secondes. Une recherche dure au plus
+3 minutes. Les résultats et le statut completed sont écrits dans une transaction.
 Les statuts sont queued, running, completed, failed et interrupted. Après redémarrage,
 les recherches queued sont reprises ; les running deviennent interrupted, sans
 répéter un appel potentiellement consommé.
 Une recherche en échec donne `error` (texte) et `errorCode` (stable) : `quota_exceeded`,
-`invalid_api_key`, `api_disabled`, `not_found`, `youtube_refused`, `youtube_unavailable`
-ou `interrupted`. La réponse de YouTube n'est jamais recopiée. L'arrêt annule l'appel en cours et attend
-le worker avant de fermer SQLite.
+`invalid_api_key`, `api_disabled`, `not_found`, `youtube_blocked`, `youtube_refused`, `youtube_unavailable`
+ou `interrupted`. La réponse de YouTube n'est jamais recopiée dans l'API ; sans clé, le
+message de `yt-dlp` va dans les journaux. L'arrêt annule l'appel en cours et attend le worker avant de fermer SQLite.
 
 Cette livraison se limite à la Phase 1. Les règles, quota quotidien, backoff,
 rafraîchissement et expiration seront ajoutés en Phase 2/4 ; le score,

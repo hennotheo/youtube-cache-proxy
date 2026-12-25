@@ -94,7 +94,7 @@ func TestDiscoveryAsyncExecutionThenCacheOnlyReads(t *testing.T) {
 	}
 	defer s.Close()
 	provider := &controlledDiscovery{started: make(chan struct{}), release: make(chan struct{})}
-	worker, err := discovery.NewWorker(ctx, s, provider)
+	worker, err := discovery.NewWorker(ctx, s, provider, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

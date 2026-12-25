@@ -39,7 +39,9 @@ type DiscoveryVideo struct {
 	Duration     string `json:"duration"`
 	// LiveStatus is "live" or "upcoming" while the video has no recording yet.
 	LiveStatus string `json:"liveStatus,omitempty"`
-	CachedAt   string `json:"cachedAt"`
+	// Partial marks what a list says of a video whose page was not opened: its date is approximate, its description may be missing.
+	Partial  bool   `json:"partial,omitempty"`
+	CachedAt string `json:"cachedAt"`
 }
 type DiscoveryFilter struct {
 	SearchID                                         int64
@@ -119,6 +121,32 @@ func (s *Store) CompleteSearch(ctx context.Context, id int64, videos []Discovery
 		return ErrConflict
 	}
 	return tx.Commit()
+}
+
+// FindDiscoveries returns the cached videos among these identifiers.
+func (s *Store) FindDiscoveries(ctx context.Context, videoIDs []string) (map[string]DiscoveryVideo, error) {
+	raw, err := json.Marshal(videoIDs)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.db.QueryContext(ctx, "SELECT metadata FROM discovery_videos WHERE video_id IN (SELECT value FROM json_each(?))", string(raw))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	found := make(map[string]DiscoveryVideo, len(videoIDs))
+	for rows.Next() {
+		var metadata string
+		var v DiscoveryVideo
+		if err = rows.Scan(&metadata); err != nil {
+			return nil, err
+		}
+		if err = json.Unmarshal([]byte(metadata), &v); err != nil {
+			return nil, err
+		}
+		found[v.VideoID] = v
+	}
+	return found, rows.Err()
 }
 func (s *Store) ListDiscoveries(ctx context.Context, f DiscoveryFilter) ([]DiscoveryVideo, error) {
 	if f.Limit < 1 || f.Limit > 100 || f.Offset < 0 {

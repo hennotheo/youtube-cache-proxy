@@ -12,6 +12,7 @@ const (
 	codeQuota       = "quota_exceeded"
 	codeInvalidKey  = "invalid_api_key"
 	codeAPIDisabled = "api_disabled"
+	codeBlocked     = "youtube_blocked"
 	codeNotFound    = "not_found"
 	codeRefused     = "youtube_refused"
 	codeUnavailable = "youtube_unavailable"
