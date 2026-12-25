@@ -1,65 +1,59 @@
 package discovery
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"log"
-	"math/rand/v2"
 	"net/url"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 
+	"github.com/hennotheo/youtube-cache-proxy/internal/pace"
 	"github.com/hennotheo/youtube-cache-proxy/internal/store"
 	"github.com/hennotheo/youtube-cache-proxy/internal/youtube"
 )
 
 const (
-	// maxOpened bounds the video pages one search opens; what is left keeps what the list says.
-	maxOpened = 30
-	// openingBudget leaves time to save what was read before the search expires.
-	openingBudget = 90 * time.Second
 	// approximation is how far below the truth the date of a list may be rounded.
 	approximation = 24 * time.Hour
+	// maxListPause keeps a search short enough for the client that waits for it, whatever the pace of the downloads.
+	maxListPause = 30 * time.Second
 )
 
 var channelID = regexp.MustCompile(`^UC[A-Za-z0-9_-]{22}$`)
 
-// Reader reads the public pages of YouTube.
-type Reader interface {
+// ListReader reads the public lists of YouTube.
+type ListReader interface {
 	ListVideos(ctx context.Context, address string, limit int) (youtube.Listing, error)
-	FetchMetadata(ctx context.Context, videoID string) (youtube.VideoMetadata, error)
 }
 
-// Cache gives back the videos a former search already read.
+// Cache gives back the videos already known.
 type Cache interface {
 	FindDiscoveries(ctx context.Context, videoIDs []string) (map[string]store.DiscoveryVideo, error)
 }
 
-// Pages searches without an API key, as a browser would: it reads lists, then opens the pages of the new videos only.
-type Pages struct {
-	reader Reader
+// Lists searches without an API key: it reads one or two public lists and opens no video.
+// What a list does not say, PageReader completes later, at the pace of the downloads.
+type Lists struct {
+	reader ListReader
 	cache  Cache
-	wait   func(context.Context) error
+	pause  func(context.Context) error
 }
 
-// NewPages returns a provider that needs no key.
-func NewPages(reader Reader, cache Cache) *Pages {
-	return &Pages{reader: reader, cache: cache, wait: waitBetweenPages}
+// NewLists returns a provider that needs no key; pause is the wait between two lists.
+func NewLists(reader ListReader, cache Cache, pause Pace) *Lists {
+	return &Lists{reader: reader, cache: cache, pause: func(ctx context.Context) error {
+		return pace.Wait(ctx, min(pause.next(), maxListPause))
+	}}
 }
 
 // Search lists the videos of a playlist, of a channel or of a text search.
-func (p *Pages) Search(ctx context.Context, in store.SearchInput) ([]store.DiscoveryVideo, error) {
+func (p *Lists) Search(ctx context.Context, in store.SearchInput) ([]store.DiscoveryVideo, error) {
 	listed, err := p.list(ctx, in)
 	if err != nil {
 		return nil, publicError(err)
-	}
-	if in.Query == "" {
-		// The newest are the ones worth opening. Results come with the most relevant first, which matters more.
-		slices.SortStableFunc(listed, func(a, b store.DiscoveryVideo) int { return strings.Compare(b.PublishedAt, a.PublishedAt) })
 	}
 	ids := make([]string, 0, len(listed))
 	for _, video := range listed {
@@ -69,37 +63,23 @@ func (p *Pages) Search(ctx context.Context, in store.SearchInput) ([]store.Disco
 	if err != nil {
 		return nil, err
 	}
-
-	opening, cancel := context.WithTimeout(ctx, openingBudget)
-	defer cancel()
 	after, _ := time.Parse(time.RFC3339, in.PublishedAfter)
 	before, _ := time.Parse(time.RFC3339, in.PublishedBefore)
 	videos := make([]store.DiscoveryVideo, 0, len(listed))
-	opened, blocked := 0, false
 	for _, video := range listed {
+		since := after.Add(-approximation)
 		if cached, found := known[video.VideoID]; found && !cached.Partial && cached.LiveStatus == "" {
-			video = cached
-		} else if !published(video, after.Add(-approximation), before) {
-			continue
-		} else if video.LiveStatus == "" && !blocked && opened < maxOpened && (opened == 0 || p.wait(opening) == nil) {
-			opened++
-			details, err := p.reader.FetchMetadata(opening, video.VideoID)
-			if blocked = youtube.IsBlocked(err); blocked {
-				log.Printf("discovery: YouTube blocks this address, the next videos keep what the list says")
-			}
-			if err == nil {
-				video = complete(video, details)
-			}
+			video, since = cached, after
 		}
-		if published(video, after, before) {
+		if published(video, since, before) {
 			videos = append(videos, video)
 		}
 	}
-	return videos, ctx.Err()
+	return videos, nil
 }
 
 // list reads the pages that answer the request. A channel has two: its videos, and the recordings of its lives.
-func (p *Pages) list(ctx context.Context, in store.SearchInput) ([]store.DiscoveryVideo, error) {
+func (p *Lists) list(ctx context.Context, in store.SearchInput) ([]store.DiscoveryVideo, error) {
 	if in.PlaylistID != "" {
 		return p.read(ctx, "playlist?list="+url.QueryEscape(in.PlaylistID), maxListed, false)
 	}
@@ -117,6 +97,9 @@ func (p *Pages) list(ctx context.Context, in store.SearchInput) ([]store.Discove
 	if err != nil && !errors.Is(err, youtube.ErrTabMissing) {
 		return nil, err
 	}
+	if err := p.pause(ctx); err != nil {
+		return nil, err
+	}
 	lives, err := p.read(ctx, channel+"/streams", maxListed, true)
 	if err != nil && !errors.Is(err, youtube.ErrTabMissing) {
 		return nil, err
@@ -124,7 +107,7 @@ func (p *Pages) list(ctx context.Context, in store.SearchInput) ([]store.Discove
 	return distinct(append(recorded, lives...)), nil
 }
 
-func (p *Pages) read(ctx context.Context, path string, limit int, ofChannel bool) ([]store.DiscoveryVideo, error) {
+func (p *Lists) read(ctx context.Context, path string, limit int, ofChannel bool) ([]store.DiscoveryVideo, error) {
 	listing, err := p.reader.ListVideos(ctx, "https://www.youtube.com/"+path, limit)
 	if err != nil {
 		return nil, err
@@ -181,23 +164,6 @@ func published(video store.DiscoveryVideo, after, before time.Time) bool {
 	return err != nil || !at.Before(after) && (before.IsZero() || at.Before(before))
 }
 
-// complete prefers the page of the video: its date is exact, and its title is not translated.
-func complete(video store.DiscoveryVideo, details youtube.VideoMetadata) store.DiscoveryVideo {
-	video.Partial = false
-	video.Title = cmp.Or(details.Title, video.Title)
-	video.Description = details.Description
-	video.ChannelID = cmp.Or(details.ChannelID, video.ChannelID)
-	video.ChannelTitle = cmp.Or(details.ChannelName, video.ChannelTitle)
-	video.LiveStatus = liveStatus(details.LiveStatus)
-	if details.DurationSeconds > 0 {
-		video.Duration = isoDuration(details.DurationSeconds)
-	}
-	if details.PublishedAt != "" {
-		video.PublishedAt = details.PublishedAt + "T00:00:00Z"
-	}
-	return video
-}
-
 func liveStatus(status string) string {
 	switch status {
 	case "is_live", "post_live": // The recording of a live that just ended is not ready yet.
@@ -236,16 +202,4 @@ func publicError(err error) error {
 	}
 	log.Printf("discovery: %v", err)
 	return &Error{Code: codeUnavailable, Message: "youtube pages could not be read"}
-}
-
-// waitBetweenPages spaces the pages out, as someone opening them would.
-func waitBetweenPages(ctx context.Context) error {
-	timer := time.NewTimer(time.Second + rand.N(2*time.Second))
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-timer.C:
-		return nil
-	}
 }

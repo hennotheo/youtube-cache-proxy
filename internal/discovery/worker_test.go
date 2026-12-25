@@ -27,7 +27,7 @@ func TestWorkerShutdownAndRecovery(t *testing.T) {
 		t.Fatal(e)
 	}
 	p := blockingProvider{make(chan struct{})}
-	w, e := NewWorker(ctx, s, p)
+	w, e := NewWorker(ctx, s, p, nil)
 	if e != nil {
 		t.Fatal(e)
 	}
