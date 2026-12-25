@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hennotheo/youtube-cache-proxy/internal/pace"
 	"github.com/hennotheo/youtube-cache-proxy/internal/store"
 	"github.com/hennotheo/youtube-cache-proxy/internal/youtube"
 )
@@ -304,7 +305,7 @@ func TestBatchWaitsForRandomPauseOnlyBetweenAttempts(t *testing.T) {
 
 func TestRandomPauseReturnsWholeSecondsWithinConfiguredRange(t *testing.T) {
 	for range 100 {
-		pause := randomPause(10*time.Second, 30*time.Second)
+		pause := pace.Random(10*time.Second, 30*time.Second)
 		if pause < 10*time.Second || pause > 30*time.Second || pause%time.Second != 0 {
 			t.Fatalf("random pause = %s, want a whole-second value between 10s and 30s", pause)
 		}

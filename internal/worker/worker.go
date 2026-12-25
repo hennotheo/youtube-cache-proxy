@@ -5,11 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"math/rand"
 	"path/filepath"
 	"sync"
 	"time"
 
+	"github.com/hennotheo/youtube-cache-proxy/internal/pace"
 	"github.com/hennotheo/youtube-cache-proxy/internal/store"
 	"github.com/hennotheo/youtube-cache-proxy/internal/youtube"
 )
@@ -50,7 +50,7 @@ func New(ctx context.Context, queue Queue, downloader Downloader, options Option
 	}
 	return &Worker{
 		ctx: ctx, queue: queue, downloader: downloader, options: options,
-		wait: waitForPause, pause: randomPause,
+		wait: pace.Wait, pause: pace.Random,
 	}, nil
 }
 
@@ -225,29 +225,4 @@ func downloadFailureCode(err error) string {
 		return "temporary_download_failure"
 	}
 	return "permanent_download_failure"
-}
-
-// waitForPause waits for the requested interval or until the service stops.
-func waitForPause(ctx context.Context, duration time.Duration) error {
-	if duration <= 0 {
-		return nil
-	}
-	timer := time.NewTimer(duration)
-	defer timer.Stop()
-	select {
-	case <-timer.C:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-}
-
-// randomPause returns an inclusive random whole-second duration from the range.
-func randomPause(minimum, maximum time.Duration) time.Duration {
-	if maximum <= minimum {
-		return minimum
-	}
-	minimumSeconds := int64(minimum / time.Second)
-	maximumSeconds := int64(maximum / time.Second)
-	return time.Duration(minimumSeconds+rand.Int63n(maximumSeconds-minimumSeconds+1)) * time.Second
 }
