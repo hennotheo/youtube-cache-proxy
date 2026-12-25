@@ -123,9 +123,9 @@ go vet ./...
 ## Cache de découverte — Phase 1
 
 Le cache de découverte est indépendant de la file audio : une recherche ne crée
-aucun téléchargement. Configurer `YOUTUBE_API_KEY` pour activer les recherches
-YouTube Data API v3. Sans clé, les lectures restent disponibles et le lancement
-renvoie 503. La clé reste côté serveur.
+aucun téléchargement. Elle marche sans clé : le proxy lit avec `yt-dlp` les pages publiques
+de YouTube, comme un navigateur. `YOUTUBE_API_KEY` est facultative : si elle est renseignée,
+les recherches passent par YouTube Data API v3. La clé reste côté serveur.
 
 | Méthode | Endpoint | Accès et contrat |
 |---|---|---|
@@ -133,7 +133,7 @@ renvoie 503. La clé reste côté serveur.
 | GET | /discovery/searches/{id} | Producer/Admin, statut persistant et erreur |
 | GET | /discovery/videos | Producer/Admin, lecture SQLite paginée |
 
-Le rôle `producer` peut lancer une recherche : il consomme donc le quota YouTube de la clé.
+Le rôle `producer` peut lancer une recherche. Avec une clé, il consomme donc son quota.
 
 Exemples de corps :
 ```json
@@ -141,6 +141,28 @@ Exemples de corps :
 {"channelId":"@nom-de-chaine","publishedAfter":"2026-11-01T00:00:00Z"}
 {"playlistId":"PL...","publishedAfter":"2026-11-01T00:00:00Z"}
 ```
+
+### Sans clé (par défaut)
+
+| Demande | Pages lues |
+|---|---|
+| `query` | 50 résultats, parmi les vidéos de la semaine, du mois ou de l'année selon `publishedAfter` |
+| `query` et `channelId` | 50 résultats dans la chaîne |
+| `channelId` seul | 200 vidéos et 200 directs au plus, sans les Shorts |
+| `playlistId` seul | 200 vidéos au plus |
+
+Une liste donne le titre, la durée et une date approximative (« il y a 3 semaines »). Le proxy ouvre ensuite
+la page des vidéos qu'il n'a pas encore en cache, pour leur description, leur date exacte et leur titre d'origine :
+YouTube traduit certains titres dans ses listes. Il ouvre 30 pages au plus par recherche, espacées de 1 à 3 secondes,
+et s'arrête après 2 minutes 30. Une vidéo dont la page n'a pas été ouverte porte `partial: true` ; la prochaine
+recherche qui la trouve la complète.
+
+Si YouTube demande de prouver qu'on n'est pas un robot, le proxy n'ouvre plus de page pour cette recherche et rend ce que
+disent les listes. Si les listes aussi sont refusées, la recherche échoue avec `youtube_blocked`.
+Les téléchargements partent de la même adresse : une cadence raisonnable les protège aussi.
+`regionCode` et `language` sont sans effet : c'est l'adresse du serveur qui compte.
+
+### Avec une clé
 
 | Demande | Lecture | Coût YouTube |
 |---|---|---|
@@ -168,15 +190,15 @@ Les associations d'origine sont consultables avec `searchId` et le détail de re
 
 Le worker traite une recherche à la fois, attend une seconde après chaque recherche
 et dort sur une notification lorsqu'il est inactif. Les appels HTTP utilisent un
-client réutilisé, avec délai réseau de 30 secondes et délai global de 45 secondes
-par recherche. Les résultats et le statut completed sont écrits dans une transaction.
+client réutilisé, avec délai réseau de 30 secondes. Une recherche dure au plus
+200 secondes. Les résultats et le statut completed sont écrits dans une transaction.
 Les statuts sont queued, running, completed, failed et interrupted. Après redémarrage,
 les recherches queued sont reprises ; les running deviennent interrupted, sans
 répéter un appel potentiellement consommé.
 Une recherche en échec donne `error` (texte) et `errorCode` (stable) : `quota_exceeded`,
-`invalid_api_key`, `api_disabled`, `not_found`, `youtube_refused`, `youtube_unavailable`
-ou `interrupted`. La réponse de YouTube n'est jamais recopiée. L'arrêt annule l'appel en cours et attend
-le worker avant de fermer SQLite.
+`invalid_api_key`, `api_disabled`, `not_found`, `youtube_blocked`, `youtube_refused`, `youtube_unavailable`
+ou `interrupted`. La réponse de YouTube n'est jamais recopiée dans l'API ; sans clé, le
+message de `yt-dlp` va dans les journaux. L'arrêt annule l'appel en cours et attend le worker avant de fermer SQLite.
 
 Cette livraison se limite à la Phase 1. Les règles, quota quotidien, backoff,
 rafraîchissement et expiration seront ajoutés en Phase 2/4 ; le score,

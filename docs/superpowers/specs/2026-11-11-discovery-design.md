@@ -8,7 +8,7 @@ uniquement SQLite. Une exécution interrompue est marquée interrupted au redém
 sans répéter automatiquement un appel potentiellement facturé.
 YouTube Data API : une page search.list (50 résultats maximum), puis videos.list groupé
 pour les détails et durées. Client HTTP réutilisé, timeout, erreurs publiques expurgées.
-Clé facultative YOUTUBE_API_KEY : lectures possibles sans clé, lancement indisponible.
+Clé facultative YOUTUBE_API_KEY (sans clé : voir la phase 1 ter).
 Alternatives : seconde base écartée (cycle de vie supplémentaire), réutilisation de sources
 écartée (une découverte ne doit pas réserver un téléchargement).
 Phase 2 : règles, quota quotidien, backoff et planification. Phase 3 : score et validation,
@@ -21,3 +21,11 @@ contre 100 pour search.list. Les pages d'une chaîne s'arrêtent à la date dema
 son auteur choisissant l'ordre. Plafond : 200 vidéos par demande.
 Les échecs portent un code stable (errorCode) pour qu'un client distingue quota, clé et chaîne inconnue.
 Écarté : flux RSS sans clé (15 vidéos, ni durée ni @nom), et lancement réservé à admin (Civilyse n'a que producer).
+
+## Phase 1 ter — sans clé
+Le proxy existe pour ne pas dépendre de l'API officielle : par défaut, une recherche lit les pages publiques avec yt-dlp.
+Une liste suffit pour le titre, la durée et une date approchée. Seules les vidéos absentes du cache sont ouvertes, 30 au plus,
+avec une pause : c'est l'ouverture des pages que YouTube bloque en premier, et le même serveur télécharge l'audio.
+Ce qui n'a pas pu être ouvert est rendu quand même, marqué partial, plutôt que de faire échouer la recherche.
+Vérifié sur le vrai YouTube depuis un centre de données : listes lues, ouverture bloquée dès la première ou la deuxième page.
+Écarté : supprimer le client de l'API (il est écrit, testé, et sert de recours si yt-dlp casse).
