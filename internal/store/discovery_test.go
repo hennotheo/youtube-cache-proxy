@@ -103,3 +103,31 @@ func TestFailedSearchKeepsItsCode(t *testing.T) {
 		t.Fatalf("%+v %v", failed, err)
 	}
 }
+
+func TestFindDiscoveriesReturnsOnlyTheKnownVideos(t *testing.T) {
+	ctx := context.Background()
+	s, err := Open(ctx, filepath.Join(t.TempDir(), "cache.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if _, err = s.CreateSearch(ctx, SearchInput{Query: "test"}); err != nil {
+		t.Fatal(err)
+	}
+	job, err := s.ClaimSearch(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.CompleteSearch(ctx, job.ID, []DiscoveryVideo{{VideoID: "abc123def45", Title: "title", Partial: true}, {VideoID: "other"}}); err != nil {
+		t.Fatal(err)
+	}
+
+	found, err := s.FindDiscoveries(ctx, []string{"abc123def45", "unknown"})
+
+	if err != nil || len(found) != 1 || found["abc123def45"].Title != "title" || !found["abc123def45"].Partial {
+		t.Fatalf("%+v %v", found, err)
+	}
+	if none, err := s.FindDiscoveries(ctx, nil); err != nil || len(none) != 0 {
+		t.Fatalf("%+v %v", none, err)
+	}
+}
