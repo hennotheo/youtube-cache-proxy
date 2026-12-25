@@ -24,8 +24,9 @@ Les échecs portent un code stable (errorCode) pour qu'un client distingue quota
 
 ## Phase 1 ter — sans clé
 Le proxy existe pour ne pas dépendre de l'API officielle : par défaut, une recherche lit les pages publiques avec yt-dlp.
-Une liste suffit pour le titre, la durée et une date approchée. Seules les vidéos absentes du cache sont ouvertes, 30 au plus,
-avec une pause : c'est l'ouverture des pages que YouTube bloque en premier, et le même serveur télécharge l'audio.
-Ce qui n'a pas pu être ouvert est rendu quand même, marqué partial, plutôt que de faire échouer la recherche.
+Une liste suffit pour le titre, la durée et une date approchée. La recherche n'ouvre donc aucune vidéo et rend tout
+marqué partial. Les pages s'ouvrent ensuite une par une, avec les pauses aléatoires et le plafond sur 24 h des téléchargements :
+c'est l'ouverture des pages que YouTube bloque en premier, et le même serveur télécharge l'audio. Blocage : arrêt de 6 heures.
+Écarté : ouvrir les pages pendant la recherche (une rafale, ou une attente de plusieurs minutes pour le client).
 Vérifié sur le vrai YouTube depuis un centre de données : listes lues, ouverture bloquée dès la première ou la deuxième page.
 Écarté : supprimer le client de l'API (il est écrit, testé, et sert de recours si yt-dlp casse).

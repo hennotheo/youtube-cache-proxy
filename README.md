@@ -151,15 +151,19 @@ Exemples de corps :
 | `channelId` seul | 200 vidéos et 200 directs au plus, sans les Shorts |
 | `playlistId` seul | 200 vidéos au plus |
 
-Une liste donne le titre, la durée et une date approximative (« il y a 3 semaines »). Le proxy ouvre ensuite
-la page des vidéos qu'il n'a pas encore en cache, pour leur description, leur date exacte et leur titre d'origine :
-YouTube traduit certains titres dans ses listes. Il ouvre 30 pages au plus par recherche, espacées de 1 à 3 secondes,
-et s'arrête après 90 secondes. Une vidéo dont la page n'a pas été ouverte porte `partial: true` ; la prochaine
-recherche qui la trouve la complète.
+Une recherche ne lit que des listes, une ou deux, séparées par une pause aléatoire. Une liste donne le titre, la durée
+et une date approximative (« il y a 3 semaines ») ; ces vidéos portent `partial: true`.
 
-Si YouTube demande de prouver qu'on n'est pas un robot, le proxy n'ouvre plus de page pour cette recherche et rend ce que
-disent les listes. Si les listes aussi sont refusées, la recherche échoue avec `youtube_blocked`.
-Les téléchargements partent de la même adresse : une cadence raisonnable les protège aussi.
+Le proxy les complète ensuite en arrière-plan, en ouvrant leur page : description, date exacte et titre d'origine
+(YouTube traduit certains titres dans ses listes). Il le fait à la cadence des téléchargements :
+
+- une page à la fois, la vidéo la plus récente d'abord, avec une pause aléatoire de `PAUSE_MIN_SECONDS` à `PAUSE_MAX_SECONDS` ;
+- `MAX_ATTEMPTS_PER_24H` accès au plus sur 24 h, téléchargements compris : les pages ne prennent que ce qu'ils laissent, et ne leur retirent rien ;
+- aucune pendant un lot de téléchargements ni quand le worker est en pause ;
+- deux essais au plus par vidéo.
+
+Si YouTube demande de prouver qu'on n'est pas un robot, aucune page n'est ouverte pendant 6 heures ; les listes restent
+lues. Si elles aussi sont refusées, la recherche échoue avec `youtube_blocked`.
 `regionCode` et `language` sont sans effet : c'est l'adresse du serveur qui compte.
 
 ### Avec une clé
@@ -188,8 +192,8 @@ d'enregistrement, `liveStatus` (`live` ou `upcoming`). Le lien YouTube
 se construit avec `https://www.youtube.com/watch?v={videoId}`.
 Les associations d'origine sont consultables avec `searchId` et le détail de recherche.
 
-Le worker traite une recherche à la fois, attend une seconde après chaque recherche
-et dort sur une notification lorsqu'il est inactif. Les appels HTTP utilisent un
+Le worker traite une recherche à la fois, attend après chacune (une seconde avec une clé,
+une pause aléatoire de 30 secondes au plus sans clé) et dort sur une notification lorsqu'il est inactif. Les appels HTTP utilisent un
 client réutilisé, avec délai réseau de 30 secondes. Une recherche dure au plus
 110 secondes. Les résultats et le statut completed sont écrits dans une transaction.
 Les statuts sont queued, running, completed, failed et interrupted. Après redémarrage,
