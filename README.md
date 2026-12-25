@@ -176,6 +176,9 @@ Vingt minutes sans rien à lire valent une pause : une nouvelle série commence.
 par jour environ, et une recherche peut rester `queued` plusieurs heures. Pendant une pause des recherches, aucune page n'est ouverte.
 Un redémarrage du service commence une nouvelle série. Les téléchargements gardent leurs propres pauses.
 
+YouTube refuse parfois une liste (HTTP 403), surtout une recherche par texte, alors que les chaînes passent. La liste est relue
+une fois, après une pause. Après un second refus, cette recherche échoue avec `youtube_refused` et les autres continuent.
+
 Si YouTube demande de prouver qu'on n'est pas un robot, aucune page n'est ouverte pendant 6 à 9 heures ; les listes restent
 lues. Si elles aussi sont refusées, la recherche échoue avec `youtube_blocked` et plus rien n'est lu pendant 6 à 9 heures.
 `regionCode` et `language` sont sans effet : c'est l'adresse du serveur qui compte.
@@ -209,7 +212,7 @@ Les associations d'origine sont consultables avec `searchId` et le détail de re
 Le worker traite une recherche à la fois, attend après chacune (une seconde avec une clé,
 selon le rythme ci-dessus sans clé) et dort sur une notification lorsqu'il est inactif. Les appels HTTP utilisent un
 client réutilisé, avec délai réseau de 30 secondes. Une recherche dure au plus
-110 secondes. Les résultats et le statut completed sont écrits dans une transaction.
+3 minutes. Les résultats et le statut completed sont écrits dans une transaction.
 Les statuts sont queued, running, completed, failed et interrupted. Après redémarrage,
 les recherches queued sont reprises ; les running deviennent interrupted, sans
 répéter un appel potentiellement consommé.

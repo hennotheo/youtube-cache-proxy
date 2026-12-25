@@ -71,6 +71,7 @@ func TestListingFailures(t *testing.T) {
 		{"no live", "ERROR: [youtube:tab] @x: This channel does not have a streams tab", ErrTabMissing},
 		{"robot check", "ERROR: [youtube] abc: Sign in to confirm you’re not a bot. Use --cookies", ErrBlocked},
 		{"too many requests", "ERROR: [youtube:tab] x: HTTP Error 429: Too Many Requests", ErrBlocked},
+		{"passing refusal", "ERROR: query \"x\" page 1: Unable to download API page: HTTP Error 403: Forbidden", ErrRefused},
 		{"warning of a retry", "WARNING: [youtube:tab] HTTP Error 429: Too Many Requests. Retrying\nERROR: [youtube:tab] @x: This channel does not have a streams tab", ErrTabMissing},
 	} {
 		t.Run(test.name, func(t *testing.T) {

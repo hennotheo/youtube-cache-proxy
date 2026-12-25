@@ -16,6 +16,8 @@ var (
 	ErrTabMissing = errors.New("youtube channel has no such tab")
 	// ErrBlocked indicates that YouTube asks this address to prove it is not a robot, or to slow down.
 	ErrBlocked = errors.New("youtube blocks this address")
+	// ErrRefused is a refusal of this list only, mostly of a text search: the others still pass, and this one may later.
+	ErrRefused = errors.New("youtube refused the list")
 )
 
 // ListedVideo is what a list of YouTube says of a video, without opening its page.
@@ -93,6 +95,8 @@ func classifyListingFailure(stderr string, cause error) error {
 	switch {
 	case isBlocked(message):
 		return ErrBlocked
+	case strings.Contains(message, "HTTP Error 403"):
+		return ErrRefused
 	case strings.Contains(message, "does not have a"):
 		return ErrTabMissing
 	case strings.Contains(message, "does not exist"), strings.Contains(message, "HTTP Error 404"), strings.Contains(message, "HTTP Error 400"):

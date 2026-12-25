@@ -18,6 +18,7 @@ const site = "https://www.youtube.com/"
 type fakeYouTube struct {
 	listings map[string]youtube.Listing
 	refusal  error
+	refusals int
 	cached   map[string]store.DiscoveryVideo
 	steps    []string
 }
@@ -26,6 +27,10 @@ func (f *fakeYouTube) ListVideos(_ context.Context, address string, _ int) (yout
 	f.steps = append(f.steps, strings.TrimPrefix(address, site))
 	if f.refusal != nil {
 		return youtube.Listing{}, f.refusal
+	}
+	if f.refusals > 0 {
+		f.refusals--
+		return youtube.Listing{}, youtube.ErrRefused
 	}
 	listing, found := f.listings[strings.TrimPrefix(address, site)]
 	if !found {
@@ -146,5 +151,17 @@ func TestRefusalsHaveAStableCode(t *testing.T) {
 		if !errors.As(err, &public) || public.Code != test.code || strings.Contains(public.Message, "secret") {
 			t.Fatalf("%v: %v", test.refusal, err)
 		}
+	}
+}
+
+func TestAPassingRefusalIsTriedOnceMoreAndASecondOneFailsThisSearchOnly(t *testing.T) {
+	f := &fakeYouTube{refusals: 1, listings: map[string]youtube.Listing{"playlist?list=PL1": {Videos: []youtube.ListedVideo{{ID: "video"}}}}}
+	if videos := f.search(t, store.SearchInput{PlaylistID: "PL1"}); idsOf(videos) != "video" || strings.Join(f.steps, " ") != "playlist?list=PL1 pause playlist?list=PL1" {
+		t.Fatalf("%+v after %v", videos, f.steps)
+	}
+
+	f.refusals = 2
+	if _, err := f.lists().Search(context.Background(), store.SearchInput{PlaylistID: "PL1"}); err == nil || failureCode(err) != codeRefused {
+		t.Fatalf("%v", err)
 	}
 }

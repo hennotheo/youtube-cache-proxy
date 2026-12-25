@@ -109,6 +109,12 @@ func (p *Lists) list(ctx context.Context, in store.SearchInput) ([]store.Discove
 
 func (p *Lists) read(ctx context.Context, path string, limit int, ofChannel bool) ([]store.DiscoveryVideo, error) {
 	listing, err := p.reader.ListVideos(ctx, "https://www.youtube.com/"+path, limit)
+	if errors.Is(err, youtube.ErrRefused) {
+		if err := p.pause(ctx); err != nil {
+			return nil, err
+		}
+		listing, err = p.reader.ListVideos(ctx, "https://www.youtube.com/"+path, limit)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -199,6 +205,8 @@ func publicError(err error) error {
 		return &Error{Code: codeNotFound, Message: "youtube channel or playlist not found"}
 	case youtube.IsBlocked(err):
 		return &Error{Code: codeBlocked, Message: "youtube blocks the address of this server"}
+	case errors.Is(err, youtube.ErrRefused):
+		return &Error{Code: codeRefused, Message: "youtube refused this list twice"}
 	}
 	log.Printf("discovery: %v", err)
 	return &Error{Code: codeUnavailable, Message: "youtube pages could not be read"}

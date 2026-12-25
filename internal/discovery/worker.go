@@ -9,8 +9,8 @@ import (
 	"time"
 )
 
-// searchTimeout leaves time for the two lists of a channel and the pause between them.
-const searchTimeout = 110 * time.Second
+// searchTimeout leaves time for the two lists of a channel, each read twice at most, and the pauses between them.
+const searchTimeout = 3 * time.Minute
 
 type Provider interface {
 	Search(context.Context, store.SearchInput) ([]store.DiscoveryVideo, error)
