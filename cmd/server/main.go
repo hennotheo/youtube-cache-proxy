@@ -51,16 +51,17 @@ func main() {
 	}
 	log.Printf("HTTP server listening on %s", listener.Addr())
 	api := httpapi.NewAPI(queue, batchWorker, downloader, settings.ProducerToken, settings.AdminToken, settings.SessionSecret)
+	// Without a key, searches read the public pages of YouTube, as downloads do.
+	var provider discovery.Provider = discovery.NewPages(downloader, queue)
 	if key := os.Getenv("YOUTUBE_API_KEY"); key != "" {
-		discoveryWorker, err := discovery.NewWorker(ctx, queue, discovery.NewClient(key))
-		if err != nil {
-			log.Fatal(err)
-		}
-		defer discoveryWorker.Close()
-		api.EnableDiscovery(queue, discoveryWorker)
-	} else {
-		api.EnableDiscovery(queue, nil)
+		provider = discovery.NewClient(key)
 	}
+	discoveryWorker, err := discovery.NewWorker(ctx, queue, provider)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer discoveryWorker.Close()
+	api.EnableDiscovery(queue, discoveryWorker)
 	if err := server.Run(ctx, listener, httpapi.NewRouter(api)); err != nil {
 		log.Fatal(err)
 	}

@@ -7,6 +7,9 @@ import (
 	"time"
 )
 
+// searchTimeout covers the pages that a search without a key opens one by one.
+const searchTimeout = 200 * time.Second
+
 type Provider interface {
 	Search(context.Context, store.SearchInput) ([]store.DiscoveryVideo, error)
 }
@@ -51,7 +54,7 @@ func (w *Worker) run(ctx context.Context) {
 			if err != nil {
 				return
 			} // Pending work remains durable for restart.
-			callCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
+			callCtx, cancel := context.WithTimeout(ctx, searchTimeout)
 			videos, err := w.provider.Search(callCtx, job.Input)
 			cancel()
 			if ctx.Err() != nil {
