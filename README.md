@@ -154,7 +154,7 @@ Exemples de corps :
 Une liste donne le titre, la durée et une date approximative (« il y a 3 semaines »). Le proxy ouvre ensuite
 la page des vidéos qu'il n'a pas encore en cache, pour leur description, leur date exacte et leur titre d'origine :
 YouTube traduit certains titres dans ses listes. Il ouvre 30 pages au plus par recherche, espacées de 1 à 3 secondes,
-et s'arrête après 2 minutes 30. Une vidéo dont la page n'a pas été ouverte porte `partial: true` ; la prochaine
+et s'arrête après 90 secondes. Une vidéo dont la page n'a pas été ouverte porte `partial: true` ; la prochaine
 recherche qui la trouve la complète.
 
 Si YouTube demande de prouver qu'on n'est pas un robot, le proxy n'ouvre plus de page pour cette recherche et rend ce que
@@ -191,7 +191,7 @@ Les associations d'origine sont consultables avec `searchId` et le détail de re
 Le worker traite une recherche à la fois, attend une seconde après chaque recherche
 et dort sur une notification lorsqu'il est inactif. Les appels HTTP utilisent un
 client réutilisé, avec délai réseau de 30 secondes. Une recherche dure au plus
-200 secondes. Les résultats et le statut completed sont écrits dans une transaction.
+110 secondes. Les résultats et le statut completed sont écrits dans une transaction.
 Les statuts sont queued, running, completed, failed et interrupted. Après redémarrage,
 les recherches queued sont reprises ; les running deviennent interrupted, sans
 répéter un appel potentiellement consommé.

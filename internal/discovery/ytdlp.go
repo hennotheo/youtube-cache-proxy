@@ -21,7 +21,7 @@ const (
 	// maxOpened bounds the video pages one search opens; what is left keeps what the list says.
 	maxOpened = 30
 	// openingBudget leaves time to save what was read before the search expires.
-	openingBudget = 150 * time.Second
+	openingBudget = 90 * time.Second
 	// approximation is how far below the truth the date of a list may be rounded.
 	approximation = 24 * time.Hour
 )

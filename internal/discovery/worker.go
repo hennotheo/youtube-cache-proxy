@@ -7,8 +7,9 @@ import (
 	"time"
 )
 
-// searchTimeout covers the pages that a search without a key opens one by one.
-const searchTimeout = 200 * time.Second
+// searchTimeout covers the pages that a search without a key opens one by one. Two searches in a row
+// stay under the 4 minutes that Civilyse waits, as it asks for two at a time.
+const searchTimeout = 110 * time.Second
 
 type Provider interface {
 	Search(context.Context, store.SearchInput) ([]store.DiscoveryVideo, error)
